@@ -1,6 +1,8 @@
-/* Expense Tracker — offline app shell. Data stays in localStorage / IndexedDB on the client. */
-const CACHE_NAME = 'expense-tracker-v11';
-const SHELL = ['./index.html', './manifest.webmanifest', './sw.js'];
+/* Expense Tracker — offline app shell. Expense records stay in localStorage / IndexedDB, not in this cache. */
+importScripts('./lib/sw-strategy.js');
+
+const CACHE_NAME = 'expense-tracker-shell';
+const SHELL = ['./index.html', './manifest.webmanifest', './sw.js', './lib/sw-strategy.js'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -17,20 +19,12 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) {
-    return;
-  }
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((res) => {
-        if (res.ok && event.request.method === 'GET' && SHELL.some((p) => url.pathname.endsWith(p.replace('./', '')))) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
-        return res;
-      }).catch(() => caches.match('./index.html'));
-    })
-  );
+  if (!shouldHandleFetch(event.request, self.location.origin)) return;
+  event.respondWith(resolveShellRequest(event.request, {
+    fetchImpl: (req) => fetch(req),
+    openCache: () => caches.open(CACHE_NAME),
+    match: (req) => caches.match(req),
+    isShell: isShellRequest(event.request.url, SHELL),
+    fallbackUrl: './index.html',
+  }));
 });
