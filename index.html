@@ -743,13 +743,11 @@
     let pendingReceiptBlob = null;
     let pendingReceiptObjectUrl = null;
     let pendingReceiptId = null;
-    /** Receipt saved to IndexedDB before expense Save (draft). */
     let pendingReceiptIsDraft = false;
     let viewDetailExpenseId = null;
     let viewReceiptObjectUrl = null;
     let lightboxBlobUrl = null;
     let receiptMarkedForRemoval = false;
-    /** Raw image files accumulated before stitching (long receipts). */
     let pendingSourceFiles = [];
     let undoBuffer = null;
     let undoTimer = null;
@@ -828,14 +826,19 @@
       return null;
     }
 
-    async function putReceipt(id, blob) {
-      if (!blob || !blob.size) return;
+    async function receiptRecordFromBlob(id, blob) {
+      if (!blob || !blob.size) return null;
       const data = await blob.arrayBuffer();
-      const mime = blob.type || 'image/jpeg';
+      return { id, data, mime: blob.type || 'image/jpeg', createdAt: Date.now() };
+    }
+
+    async function putReceipt(id, blob) {
+      const record = await receiptRecordFromBlob(id, blob);
+      if (!record) return;
       const db = await openIDB();
       return new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put({ id, data, mime, createdAt: Date.now() });
+        tx.objectStore(IDB_STORE).put(record);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
@@ -945,7 +948,6 @@
       });
     }
 
-    /** Stitch multiple images vertically with a small gap, then compress. */
     async function stitchAndCompress(files) {
       const images = await Promise.all([...files].map(loadImageFromFile));
       const gap = 8;
@@ -995,12 +997,22 @@
       });
     }
 
+    function shouldDeleteDraftReceipt(state) {
+      if (!state.pendingReceiptId || !state.pendingReceiptIsDraft) return false;
+      const saved = state.expenses || [];
+      const linkedEdit = state.editId && saved.some((x) => x.id === state.editId && x.receiptId === state.pendingReceiptId);
+      const linkedSaved = saved.some((ex) => ex.receiptId === state.pendingReceiptId);
+      return !linkedEdit && !linkedSaved;
+    }
+
     async function deleteDraftReceiptIfNeeded() {
       if (!pendingReceiptId || !pendingReceiptIsDraft) return;
-      const editId = $('editId').value;
-      const linkedEdit = editId && expenses.find((x) => x.id === editId)?.receiptId === pendingReceiptId;
-      const linkedSaved = expenses.some((ex) => ex.receiptId === pendingReceiptId);
-      if (!linkedEdit && !linkedSaved) {
+      if (shouldDeleteDraftReceipt({
+        pendingReceiptId,
+        pendingReceiptIsDraft,
+        editId: $('editId').value,
+        expenses,
+      })) {
         await deleteReceipt(pendingReceiptId);
         revokeThumbCache(pendingReceiptId);
       }
