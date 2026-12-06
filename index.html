@@ -1555,8 +1555,6 @@
         createdAt: existing ? existing.createdAt : Date.now(),
         updatedAt: Date.now(),
       };
-      if (existing?.ocrText) entry.ocrText = existing.ocrText;
-      if (existing?.ocrItems?.length) entry.ocrItems = existing.ocrItems;
       pendingReceiptIsDraft = false;
 
       if (!existing || entry.category === 'other') {
